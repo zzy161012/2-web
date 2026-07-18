@@ -1,0 +1,990 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>贪吃我</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  background: #0f0f23;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  font-family: 'Microsoft YaHei', 'PingFang SC', sans-serif;
+  color: #fff;
+  user-select: none;
+}
+
+#game-wrap {
+  position: relative;
+  display: inline-block;
+}
+
+#canvas {
+  display: block;
+  border: 2px solid #1E90FF;
+  box-shadow: 0 0 24px rgba(30,144,255,0.35), 0 0 6px rgba(30,144,255,0.2);
+}
+
+#hud {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 600px;
+  padding: 10px 4px 4px;
+}
+
+.hud-item {
+  font-size: 16px;
+  font-weight: bold;
+  color: #aaa;
+}
+
+.hud-item b { color: #4A90D9; font-size: 20px; }
+#difficulty-tag { color: #f39c12; font-size: 14px; font-weight: bold; }
+#hint { font-size: 12px; color: #444; margin-top: 6px; text-align: center; }
+
+/* ── Overlay Screens ── */
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 8, 20, 0.93);
+}
+
+.overlay.hidden { display: none; }
+
+#screen-start {
+  background: #04040f;
+}
+
+#star-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.overlay h1 {
+  font-size: 52px;
+  color: #1E90FF;
+  text-shadow: 0 0 24px rgba(30,144,255,0.7);
+  letter-spacing: 8px;
+  margin-bottom: 8px;
+}
+
+.subtitle {
+  color: #555;
+  font-size: 13px;
+  margin-bottom: 36px;
+  letter-spacing: 2px;
+}
+
+.diff-btn {
+  width: 210px;
+  padding: 13px 0;
+  margin: 7px 0;
+  font-size: 17px;
+  font-family: inherit;
+  font-weight: bold;
+  border: none;
+  border-radius: 10px;
+  cursor: pointer;
+  letter-spacing: 3px;
+  transition: transform .15s, box-shadow .15s;
+  position: relative;
+  z-index: 1;
+}
+
+.diff-btn:hover { transform: scale(1.06); box-shadow: 0 6px 20px rgba(0,0,0,0.5); }
+.diff-btn:active { transform: scale(0.98); }
+
+.btn-easy   { background: linear-gradient(135deg,#27ae60,#2ecc71); color:#fff; }
+.btn-normal { background: linear-gradient(135deg,#e67e22,#f39c12); color:#fff; }
+.btn-hard   { background: linear-gradient(135deg,#c0392b,#e74c3c); color:#fff; }
+.btn-again  { background: linear-gradient(135deg,#1E5FA8,#4A90D9); color:#fff; }
+
+#gameover-title {
+  font-size: 44px;
+  color: #e74c3c;
+  text-shadow: 0 0 20px rgba(231,76,60,0.7);
+  margin-bottom: 16px;
+}
+
+.go-score { font-size: 22px; color: #999; margin-bottom: 8px; }
+.go-score b { color: #f39c12; font-size: 30px; }
+.go-best  { font-size: 16px; color: #666; margin-bottom: 32px; }
+.go-best  b { color: #4A90D9; font-size: 22px; }
+
+/* ── 方向键盘 ── */
+#dpad {
+  display: grid;
+  grid-template-columns: repeat(3, 52px);
+  grid-template-rows: repeat(3, 52px);
+  gap: 6px;
+  margin-top: 16px;
+}
+
+#dpad button {
+  width: 52px;
+  height: 52px;
+  border: none;
+  border-radius: 10px;
+  background: #1e2a44;
+  color: #4A90D9;
+  font-size: 22px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 0 #0d1525, 0 0 8px rgba(30,144,255,0.15);
+  transition: background .1s, transform .08s, box-shadow .08s;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+#dpad button:active,
+#dpad button.pressed {
+  background: #2a4a7a;
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 #0d1525, 0 0 12px rgba(30,144,255,0.35);
+}
+
+#dpad .dpad-blank { visibility: hidden; pointer-events: none; }
+</style>
+</head>
+<body>
+
+<div id="game-wrap">
+  <canvas id="canvas" width="600" height="600"></canvas>
+
+  <!-- 开始界面 -->
+  <div class="overlay" id="screen-start">
+    <canvas id="star-canvas"></canvas>
+    <h1>贪 吃 我</h1>
+    <p class="subtitle">吃掉所有作业，不要被追上！</p>
+    <button class="diff-btn btn-easy"   onclick="startGame('easy')">简单  Easy</button>
+    <button class="diff-btn btn-normal" onclick="startGame('normal')">中等  Normal</button>
+    <button class="diff-btn btn-hard"   onclick="startGame('hard')">困难  Hard</button>
+  </div>
+
+  <!-- Game Over 界面 -->
+  <div class="overlay hidden" id="screen-gameover">
+    <div id="gameover-title">Game Over !</div>
+    <div class="go-score">本局得分：<b id="go-score">0</b></div>
+    <div class="go-best">历史最高：<b id="go-best">0</b></div>
+    <button class="diff-btn btn-again" onclick="showStart()">再来一局</button>
+  </div>
+</div>
+
+<div id="hud">
+  <div class="hud-item">得分 <b id="hud-score">0</b></div>
+  <div id="difficulty-tag"></div>
+  <div class="hud-item">最高 <b id="hud-best">0</b></div>
+</div>
+<div id="hint">方向键 / 下方按钮 控制移动 · P 暂停</div>
+
+<div id="dpad">
+  <div class="dpad-blank"></div>
+  <button id="btn-up"    aria-label="上">▲</button>
+  <div class="dpad-blank"></div>
+  <button id="btn-left"  aria-label="左">◀</button>
+  <div class="dpad-blank"></div>
+  <button id="btn-right" aria-label="右">▶</button>
+  <div class="dpad-blank"></div>
+  <button id="btn-down"  aria-label="下">▼</button>
+  <div class="dpad-blank"></div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════
+// 常量 & 配置
+// ═══════════════════════════════════════════════
+const COLS = 20, ROWS = 20, CELL = 30;
+const W = COLS * CELL, H = ROWS * CELL;
+
+const canvas = document.getElementById('canvas');
+const ctx    = canvas.getContext('2d');
+
+const D = {
+  UP:    { x: 0,  y: -1 },
+  DOWN:  { x: 0,  y:  1 },
+  LEFT:  { x: -1, y:  0 },
+  RIGHT: { x:  1, y:  0 }
+};
+const ALL_DIRS = [D.UP, D.DOWN, D.LEFT, D.RIGHT];
+
+const DIFF = {
+  easy: {
+    label: '简单 Easy',
+    interval: 260,
+    speedUpAt: 80,
+    minInterval: 180,
+    aiCount: 1,
+    aiColors: [{ head:'#e67e22', body:'#d35400' }],
+    foodCount: 3,
+    aiBehavior: 'random',
+    wreckage: false,
+    respawn: true,
+    respawnDelay: 40
+  },
+  normal: {
+    label: '中等 Normal',
+    interval: 200,
+    speedUpAt: 50,
+    minInterval: 130,
+    aiCount: 1,
+    aiColors: [{ head:'#e74c3c', body:'#c0392b' }],
+    foodCount: 2,
+    aiBehavior: 'greedy',
+    wreckage: false,
+    respawn: true,
+    respawnDelay: 50
+  },
+  hard: {
+    label: '困难 Hard',
+    interval: 210,
+    speedUpAt: 50,
+    minInterval: 140,
+    aiCount: 2,
+    aiColors: [
+      { head:'#e74c3c', body:'#c0392b' },
+      { head:'#9b59b6', body:'#7d3c98' }
+    ],
+    foodCount: 2,
+    aiBehavior: 'bfs',
+    wreckage: true,
+    respawn: false,
+    respawnDelay: 0
+  }
+};
+
+const HW_TYPES = [
+  { main:'x²+y=0', sub:'数学', bg:'#fffbe6', line:'#f0c040', ink:'#5a4000' },
+  { main:'ABC...',  sub:'英语', bg:'#eaf4ff', line:'#5dade2', ink:'#1a3a5c' },
+  { main:'作  文',  sub:'语文', bg:'#eafaf1', line:'#58d68d', ink:'#1a4a2a' },
+  { main:'背  诵',  sub:'历史', bg:'#fef9e7', line:'#f7dc6f', ink:'#5a4a00' }
+];
+
+// ═══════════════════════════════════════════════
+// 工具
+// ═══════════════════════════════════════════════
+function key(x, y) { return x * 100 + y; }
+
+function rrect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.arcTo(x + w, y, x + w, y + r, r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+  ctx.lineTo(x + r, y + h);
+  ctx.arcTo(x, y + h, x, y + h - r, r);
+  ctx.lineTo(x, y + r);
+  ctx.arcTo(x, y, x + r, y, r);
+  ctx.closePath();
+}
+
+// ═══════════════════════════════════════════════
+// 浮字特效
+// ═══════════════════════════════════════════════
+class FloatText {
+  constructor(cx, cy, text, color, size) {
+    this.x = cx; this.y = cy;
+    this.text = text; this.color = color; this.size = size;
+    this.alpha = 1; this.vy = -2; this.life = 0; this.maxLife = 55;
+  }
+  update() {
+    this.y  += this.vy;
+    this.vy *= 0.94;
+    this.alpha = 1 - this.life / this.maxLife;
+    return ++this.life < this.maxLife;
+  }
+  draw() {
+    ctx.save();
+    ctx.globalAlpha = this.alpha;
+    ctx.font = `bold ${this.size}px 'Microsoft YaHei',sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.shadowColor = this.color;
+    ctx.shadowBlur  = 10;
+    ctx.fillStyle   = this.color;
+    ctx.fillText(this.text, this.x, this.y);
+    ctx.restore();
+  }
+}
+
+// ═══════════════════════════════════════════════
+// 残骸系统（仅困难模式）
+// ═══════════════════════════════════════════════
+class WreckageSystem {
+  constructor() { this.set = new Set(); }
+  add(body) { body.forEach(s => this.set.add(key(s.x, s.y))); }
+  has(x, y) { return this.set.has(key(x, y)); }
+  draw() {
+    this.set.forEach(k => {
+      const gx = Math.floor(k / 100);
+      const gy = k % 100;
+      const px = gx * CELL, py = gy * CELL;
+      ctx.fillStyle = '#2a2a2a';
+      ctx.fillRect(px + 1, py + 1, CELL - 2, CELL - 2);
+      ctx.strokeStyle = '#4a4a4a';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(px + 6,        py + 6);
+      ctx.lineTo(px + CELL - 6, py + CELL - 6);
+      ctx.moveTo(px + CELL - 6, py + 6);
+      ctx.lineTo(px + 6,        py + CELL - 6);
+      ctx.stroke();
+    });
+  }
+}
+
+// ═══════════════════════════════════════════════
+// 食物（作业纸样式）
+// ═══════════════════════════════════════════════
+class Food {
+  constructor(x, y) {
+    this.x = x; this.y = y;
+    this.type  = HW_TYPES[Math.floor(Math.random() * HW_TYPES.length)];
+    this.phase = Math.random() * Math.PI * 2;
+  }
+  update() { this.phase += 0.04; }
+  draw() {
+    const t = this.type;
+    const pad = 3;
+    const s = 1 + Math.sin(this.phase) * 0.05;
+    const cx = this.x * CELL + CELL / 2;
+    const cy = this.y * CELL + CELL / 2;
+    const w = CELL - pad * 2, h = CELL - pad * 2;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(s, s);
+    ctx.translate(-w / 2, -h / 2);
+
+    ctx.fillStyle = t.bg;
+    ctx.strokeStyle = t.line;
+    ctx.lineWidth = 1.5;
+    rrect(ctx, 0, 0, w, h, 3);
+    ctx.fill(); ctx.stroke();
+
+    ctx.fillStyle = t.line;
+    ctx.beginPath();
+    ctx.moveTo(w - 7, 0); ctx.lineTo(w, 0); ctx.lineTo(w, 7);
+    ctx.closePath(); ctx.fill();
+
+    ctx.strokeStyle = t.line + '99';
+    ctx.lineWidth = 0.5;
+    for (let i = 1; i < 3; i++) {
+      const ly = h * i / 3;
+      ctx.beginPath();
+      ctx.moveTo(2, ly); ctx.lineTo(w - 2, ly);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = t.line;
+    ctx.font = `bold 6px 'Microsoft YaHei',sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.fillText(t.sub, 2, 8);
+
+    ctx.fillStyle = t.ink;
+    ctx.font = `bold 8px 'Microsoft YaHei',sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillText(t.main, w / 2, h / 2 + 4);
+
+    ctx.restore();
+  }
+}
+
+// ═══════════════════════════════════════════════
+// 蛇基类
+// ═══════════════════════════════════════════════
+class Snake {
+  constructor(sx, sy, initDir, colors) {
+    this.colors  = colors;
+    this.dir     = initDir;
+    this.nextDir = initDir;
+    this.body    = [
+      { x: sx,               y: sy },
+      { x: sx - initDir.x,  y: sy - initDir.y },
+      { x: sx - initDir.x*2, y: sy - initDir.y*2 }
+    ];
+    this.alive   = true;
+    this.growing = 0;
+    this.flash   = 0;
+  }
+
+  get head() { return this.body[0]; }
+
+  move(occupied) {
+    if (!this.alive) return false;
+    this.dir = this.nextDir;
+    const nx = this.head.x + this.dir.x;
+    const ny = this.head.y + this.dir.y;
+    if (nx < 0 || nx >= COLS || ny < 0 || ny >= ROWS) { this.alive = false; return false; }
+    if (occupied.has(key(nx, ny)))                     { this.alive = false; return false; }
+    this.body.unshift({ x: nx, y: ny });
+    if (this.growing > 0) this.growing--;
+    else this.body.pop();
+    if (this.flash > 0) this.flash--;
+    return true;
+  }
+
+  grow(n = 1) { this.growing += n; this.flash = 8; }
+
+  selfOccupied() {
+    const s = new Set();
+    for (let i = 1; i < this.body.length - 1; i++) s.add(key(this.body[i].x, this.body[i].y));
+    return s;
+  }
+
+  draw() {
+    if (!this.alive) return;
+    const flashing = this.flash > 0 && this.flash % 2 === 0;
+    this.body.forEach((seg, i) => {
+      const isHead = i === 0;
+      const px = seg.x * CELL, py = seg.y * CELL;
+      const pad = isHead ? 1 : 2;
+      ctx.fillStyle = flashing ? '#ffffff'
+                    : isHead   ? this.colors.head
+                               : this.colors.body;
+      rrect(ctx, px + pad, py + pad, CELL - pad*2, CELL - pad*2, isHead ? 7 : 4);
+      ctx.fill();
+      if (isHead && !flashing) this._drawEyes(px, py);
+    });
+  }
+
+  _drawEyes(px, py) {
+    const d = this.dir;
+    let e1, e2;
+    if      (d === D.RIGHT) { e1={x:px+CELL-8,y:py+7};       e2={x:px+CELL-8,y:py+CELL-7}; }
+    else if (d === D.LEFT)  { e1={x:px+8,     y:py+7};       e2={x:px+8,     y:py+CELL-7}; }
+    else if (d === D.UP)    { e1={x:px+7,     y:py+8};       e2={x:px+CELL-7,y:py+8};       }
+    else                    { e1={x:px+7,     y:py+CELL-8};  e2={x:px+CELL-7,y:py+CELL-8}; }
+    [e1, e2].forEach(e => {
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(e.x, e.y, 3.5, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#111';
+      ctx.beginPath(); ctx.arc(e.x + d.x, e.y + d.y, 2, 0, Math.PI*2); ctx.fill();
+    });
+  }
+}
+
+// ═══════════════════════════════════════════════
+// 玩家蛇
+// ═══════════════════════════════════════════════
+class PlayerSnake extends Snake {
+  constructor() {
+    super(5, 10, D.RIGHT, { head:'#1E90FF', body:'#4A90D9' });
+    this.score = 0;
+    this.combo = 0;
+    this.comboTimer = 0;
+  }
+
+  trySetDir(d) {
+    if (d.x !== -this.dir.x || d.y !== -this.dir.y) this.nextDir = d;
+  }
+
+  eatFood() {
+    if (--this.comboTimer > 0) this.combo++;
+    else                       this.combo = 1;
+    this.comboTimer = 20;
+    this.score += 10 * Math.min(this.combo, 4);
+    this.grow(1);
+    return this.combo;
+  }
+
+  tick() { if (this.comboTimer > 0) this.comboTimer--; }
+}
+
+// ═══════════════════════════════════════════════
+// AI 蛇
+// ═══════════════════════════════════════════════
+class AISnake extends Snake {
+  constructor(sx, sy, colors, behavior) {
+    super(sx, sy, D.LEFT, colors);
+    this.behavior     = behavior;
+    this.respawnTimer = 0;
+  }
+
+  _buildOccupied(allSnakes, wreckage) {
+    const s = this.selfOccupied();
+    allSnakes.forEach(sn => {
+      if (sn !== this && sn.alive) sn.body.forEach(seg => s.add(key(seg.x, seg.y)));
+    });
+    if (wreckage) wreckage.set.forEach(k => s.add(k));
+    return s;
+  }
+
+  _safeDirs(occupied) {
+    return ALL_DIRS.filter(d => {
+      if (d.x === -this.dir.x && d.y === -this.dir.y) return false;
+      const nx = this.head.x + d.x, ny = this.head.y + d.y;
+      if (nx < 0 || nx >= COLS || ny < 0 || ny >= ROWS) return false;
+      return !occupied.has(key(nx, ny));
+    });
+  }
+
+  decide(foods, player, allSnakes, wreckage) {
+    if (!this.alive) return;
+    const occupied = this._buildOccupied(allSnakes, wreckage);
+    const safe     = this._safeDirs(occupied);
+    if (safe.length === 0) return;
+    switch (this.behavior) {
+      case 'random': this._random(foods, safe); break;
+      case 'greedy': this._greedy(foods, safe); break;
+      case 'bfs':    this._bfs(foods, player, safe, occupied); break;
+    }
+  }
+
+  _random(foods, safe) {
+    if (foods.length && Math.random() < 0.28) {
+      const t    = this._nearest(foods);
+      const pref = this._dirTo(t);
+      if (pref && safe.includes(pref)) { this.nextDir = pref; return; }
+    }
+    if (!safe.includes(this.nextDir) || Math.random() < 0.25)
+      this.nextDir = safe[Math.floor(Math.random() * safe.length)];
+  }
+
+  _greedy(foods, safe) {
+    if (!foods.length) { if (!safe.includes(this.nextDir)) this.nextDir = safe[0]; return; }
+    const t    = this._nearest(foods);
+    const pref = this._dirTo(t);
+    if (pref && safe.includes(pref)) { this.nextDir = pref; return; }
+    safe.sort((a, b) => this._dist(this.head.x+a.x, this.head.y+a.y, t)
+                      - this._dist(this.head.x+b.x, this.head.y+b.y, t));
+    this.nextDir = safe[0];
+  }
+
+  _bfs(foods, player, safe, occupied) {
+    if (!foods.length) { if (!safe.includes(this.nextDir)) this.nextDir = safe[0]; return; }
+    const target = this._nearest(foods);
+    const path   = this._bfsPath(this.head, target, occupied);
+    if (path && path.length >= 2) {
+      const next = path[1];
+      const md   = { x: next.x - this.head.x, y: next.y - this.head.y };
+      const d    = ALL_DIRS.find(d => d.x === md.x && d.y === md.y);
+      if (d && safe.includes(d)) { this.nextDir = d; return; }
+    }
+    this._greedy(foods, safe);
+  }
+
+  _bfsPath(start, goal, occupied) {
+    const queue   = [[start]];
+    const visited = new Set([key(start.x, start.y)]);
+    while (queue.length) {
+      const path = queue.shift();
+      const cur  = path[path.length - 1];
+      if (cur.x === goal.x && cur.y === goal.y) return path;
+      if (path.length > 25) continue;
+      for (const d of ALL_DIRS) {
+        const nx = cur.x + d.x, ny = cur.y + d.y;
+        const k  = key(nx, ny);
+        if (nx < 0 || nx >= COLS || ny < 0 || ny >= ROWS) continue;
+        if (occupied.has(k) || visited.has(k)) continue;
+        visited.add(k);
+        queue.push([...path, { x: nx, y: ny }]);
+      }
+    }
+    return null;
+  }
+
+  _nearest(foods) {
+    return foods.reduce((best, f) =>
+      this._dist(this.head.x, this.head.y, f) < this._dist(this.head.x, this.head.y, best) ? f : best
+    );
+  }
+
+  _dist(x, y, t) { return Math.abs(x - t.x) + Math.abs(y - t.y); }
+
+  _dirTo(target) {
+    const dx = target.x - this.head.x, dy = target.y - this.head.y;
+    return Math.abs(dx) >= Math.abs(dy)
+      ? (dx > 0 ? D.RIGHT : D.LEFT)
+      : (dy > 0 ? D.DOWN  : D.UP);
+  }
+}
+
+// ═══════════════════════════════════════════════
+// 游戏主类
+// ═══════════════════════════════════════════════
+class Game {
+  constructor(diffKey) {
+    this.cfg      = DIFF[diffKey];
+    this.player   = new PlayerSnake();
+    this.aiSnakes = [];
+    this.foods    = [];
+    this.effects  = [];
+    this.wreckage = new WreckageSystem();
+    this.interval = this.cfg.interval;
+    this.running  = false;
+    this.paused   = false;
+    this.rafId    = null;
+    this.lastTick = 0;
+
+    this._spawnAI();
+    this._fillFood();
+
+    document.getElementById('difficulty-tag').textContent = this.cfg.label;
+    document.getElementById('hud-score').textContent = '0';
+  }
+
+  _spawnAI() {
+    const starts = [{ x:14,y:5 }, { x:14,y:15 }];
+    for (let i = 0; i < this.cfg.aiCount; i++) {
+      this.aiSnakes.push(
+        new AISnake(starts[i].x, starts[i].y, this.cfg.aiColors[i], this.cfg.aiBehavior)
+      );
+    }
+  }
+
+  _allCells() {
+    const s = new Set();
+    this.player.body.forEach(c => s.add(key(c.x,c.y)));
+    this.aiSnakes.forEach(sn => sn.body.forEach(c => s.add(key(c.x,c.y))));
+    this.foods.forEach(f => s.add(key(f.x,f.y)));
+    this.wreckage.set.forEach(k => s.add(k));
+    return s;
+  }
+
+  _freeCell() {
+    const occ = this._allCells();
+    for (let i = 0; i < 300; i++) {
+      const x = Math.floor(Math.random() * COLS);
+      const y = Math.floor(Math.random() * ROWS);
+      if (!occ.has(key(x,y))) return {x,y};
+    }
+    return null;
+  }
+
+  _fillFood() {
+    while (this.foods.length < this.cfg.foodCount) {
+      const p = this._freeCell();
+      if (!p) break;
+      this.foods.push(new Food(p.x, p.y));
+    }
+  }
+
+  tick() {
+    this.player.tick();
+
+    const all = [this.player, ...this.aiSnakes];
+    this.aiSnakes.forEach(ai => {
+      if (ai.alive) ai.decide(this.foods, this.player, all, this.wreckage);
+    });
+
+    const playerOcc = this.player.selfOccupied();
+    this.aiSnakes.forEach(sn => { if(sn.alive) sn.body.forEach(s => playerOcc.add(key(s.x,s.y))); });
+    this.wreckage.set.forEach(k => playerOcc.add(k));
+    this.player.move(playerOcc);
+
+    this.aiSnakes.forEach(ai => {
+      if (!ai.alive) { ai.respawnTimer++; return; }
+      const occ = ai.selfOccupied();
+      this.aiSnakes.forEach(other => {
+        if (other !== ai && other.alive) other.body.forEach(s => occ.add(key(s.x,s.y)));
+      });
+      this.player.body.forEach(s => occ.add(key(s.x,s.y)));
+      this.wreckage.set.forEach(k => occ.add(k));
+      const wasAlive = ai.move(occ);
+      if (!wasAlive && this.cfg.wreckage) this.wreckage.add(ai.body);
+    });
+
+    // 头对头碰撞
+    this.aiSnakes.forEach(ai => {
+      if (ai.alive && this.player.alive) {
+        if (ai.head.x === this.player.head.x && ai.head.y === this.player.head.y) {
+          this.player.alive = false;
+          ai.alive = false;
+          if (this.cfg.wreckage) this.wreckage.add(ai.body);
+        }
+      }
+    });
+
+    if (this.player.alive) this._checkEat(this.player, true);
+    this.aiSnakes.forEach(ai => { if(ai.alive) this._checkEat(ai, false); });
+
+    if (this.cfg.respawn) {
+      this.aiSnakes.forEach((ai, idx) => {
+        if (!ai.alive && ai.respawnTimer >= this.cfg.respawnDelay) {
+          const p = this._freeCell();
+          if (p) this.aiSnakes[idx] = new AISnake(p.x, p.y, this.cfg.aiColors[idx], this.cfg.aiBehavior);
+        }
+      });
+    }
+
+    this._fillFood();
+    if (!this.player.alive) this._gameOver();
+  }
+
+  _checkEat(snake, isPlayer) {
+    for (let i = this.foods.length - 1; i >= 0; i--) {
+      const f = this.foods[i];
+      if (snake.head.x !== f.x || snake.head.y !== f.y) continue;
+      const cx = f.x * CELL + CELL / 2;
+      const cy = f.y * CELL + CELL / 2;
+      this.foods.splice(i, 1);
+      if (isPlayer) {
+        const combo = this.player.eatFood();
+        let text = 'Good!', color = '#2ecc71', size = 22;
+        if      (combo >= 5) { text='Amazing!!'; color='#e74c3c'; size=30; }
+        else if (combo >= 3) { text='Perfect!';  color='#f39c12'; size=26; }
+        this.effects.push(new FloatText(cx, cy, text, color, size));
+        document.getElementById('hud-score').textContent = this.player.score;
+        const lv = Math.floor(this.player.score / this.cfg.speedUpAt);
+        this.interval = Math.max(this.cfg.minInterval, this.cfg.interval - lv * 8);
+      } else {
+        snake.grow(1);
+      }
+      return;
+    }
+  }
+
+  _gameOver() {
+    this.running = false;
+    cancelAnimationFrame(this.rafId);
+    const s = this.player.score;
+    if (s > bestScore) {
+      bestScore = s;
+      localStorage.setItem('tchiwo_best', s);
+      document.getElementById('hud-best').textContent = s;
+    }
+    document.getElementById('go-score').textContent = s;
+    document.getElementById('go-best').textContent  = bestScore;
+    document.getElementById('screen-gameover').classList.remove('hidden');
+  }
+
+  start() {
+    this.running  = true;
+    this.lastTick = performance.now();
+    this._loop(this.lastTick);
+  }
+
+  togglePause() {
+    this.paused = !this.paused;
+    if (!this.paused) { this.lastTick = performance.now(); this._loop(this.lastTick); }
+    else              { cancelAnimationFrame(this.rafId); this._drawPause(); }
+  }
+
+  _loop(ts) {
+    if (!this.running || this.paused) return;
+    const elapsed = ts - this.lastTick;
+    if (elapsed >= this.interval) {
+      this.lastTick = ts - (elapsed % this.interval);
+      this.tick();
+      if (!this.running) return;
+    }
+    this._draw();
+    this.rafId = requestAnimationFrame(t => this._loop(t));
+  }
+
+  _draw() {
+    ctx.fillStyle = '#1a1a2e';
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.strokeStyle = '#1e2040';
+    ctx.lineWidth = 0.5;
+    for (let x = 0; x <= COLS; x++) {
+      ctx.beginPath(); ctx.moveTo(x*CELL,0); ctx.lineTo(x*CELL,H); ctx.stroke();
+    }
+    for (let y = 0; y <= ROWS; y++) {
+      ctx.beginPath(); ctx.moveTo(0,y*CELL); ctx.lineTo(W,y*CELL); ctx.stroke();
+    }
+
+    this.wreckage.draw();
+    this.foods.forEach(f => { f.update(); f.draw(); });
+    this.aiSnakes.forEach(ai => ai.draw());
+    this.player.draw();
+    this.effects = this.effects.filter(e => { const ok=e.update(); if(ok) e.draw(); return ok; });
+  }
+
+  _drawPause() {
+    this._draw();
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.font = 'bold 38px "Microsoft YaHei",sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#fff';
+    ctx.fillText('⏸  已暂停', W/2, H/2 - 10);
+    ctx.font = '16px "Microsoft YaHei",sans-serif';
+    ctx.fillStyle = '#888';
+    ctx.fillText('按 P 继续游戏', W/2, H/2 + 30);
+  }
+}
+
+// ═══════════════════════════════════════════════
+// 最高分
+// ═══════════════════════════════════════════════
+let bestScore = parseInt(localStorage.getItem('tchiwo_best') || '0');
+document.getElementById('hud-best').textContent = bestScore;
+
+// ═══════════════════════════════════════════════
+// 输入
+// ═══════════════════════════════════════════════
+let game = null;
+
+document.addEventListener('keydown', e => {
+  if (!game || !game.running) return;
+  switch (e.key) {
+    case 'ArrowUp':    e.preventDefault(); game.player.trySetDir(D.UP);    break;
+    case 'ArrowDown':  e.preventDefault(); game.player.trySetDir(D.DOWN);  break;
+    case 'ArrowLeft':  e.preventDefault(); game.player.trySetDir(D.LEFT);  break;
+    case 'ArrowRight': e.preventDefault(); game.player.trySetDir(D.RIGHT); break;
+    case 'p': case 'P': game.togglePause(); break;
+  }
+});
+
+// ── 屏幕方向键盘 ──
+const dpadMap = [
+  { id: 'btn-up',    dir: () => D.UP    },
+  { id: 'btn-down',  dir: () => D.DOWN  },
+  { id: 'btn-left',  dir: () => D.LEFT  },
+  { id: 'btn-right', dir: () => D.RIGHT }
+];
+
+dpadMap.forEach(({ id, dir }) => {
+  const btn = document.getElementById(id);
+
+  function press(e) {
+    e.preventDefault();
+    if (!game || !game.running) return;
+    game.player.trySetDir(dir());
+    btn.classList.add('pressed');
+  }
+  function release() { btn.classList.remove('pressed'); }
+
+  btn.addEventListener('touchstart', press,   { passive: false });
+  btn.addEventListener('touchend',   release, { passive: false });
+  btn.addEventListener('mousedown',  press);
+  btn.addEventListener('mouseup',    release);
+  btn.addEventListener('mouseleave', release);
+});
+
+let tx = 0, ty = 0;
+canvas.addEventListener('touchstart', e => {
+  tx = e.touches[0].clientX; ty = e.touches[0].clientY; e.preventDefault();
+}, { passive: false });
+canvas.addEventListener('touchend', e => {
+  if (!game) return;
+  const dx = e.changedTouches[0].clientX - tx;
+  const dy = e.changedTouches[0].clientY - ty;
+  if (Math.abs(dx) > Math.abs(dy)) game.player.trySetDir(dx>0 ? D.RIGHT : D.LEFT);
+  else                              game.player.trySetDir(dy>0 ? D.DOWN  : D.UP);
+  e.preventDefault();
+}, { passive: false });
+
+// ═══════════════════════════════════════════════
+// 界面跳转
+// ═══════════════════════════════════════════════
+function startGame(diff) {
+  document.getElementById('screen-start').classList.add('hidden');
+  document.getElementById('screen-gameover').classList.add('hidden');
+  StarField.stop();
+  if (game) { game.running = false; cancelAnimationFrame(game.rafId); }
+  game = new Game(diff);
+  game.start();
+}
+
+function showStart() {
+  if (game) { game.running = false; cancelAnimationFrame(game.rafId); game = null; }
+  document.getElementById('screen-gameover').classList.add('hidden');
+  document.getElementById('screen-start').classList.remove('hidden');
+  ctx.fillStyle = '#1a1a2e';
+  ctx.fillRect(0, 0, W, H);
+  StarField.resume();
+}
+
+// ═══════════════════════════════════════════════
+// 星空动画
+// ═══════════════════════════════════════════════
+const StarField = (() => {
+  const sc   = document.getElementById('star-canvas');
+  const sctx = sc.getContext('2d');
+  let stars = [], rafId = null, running = false, shootTimer = null;
+
+  function resize() {
+    sc.width  = sc.offsetWidth  || 600;
+    sc.height = sc.offsetHeight || 600;
+    initStars();
+  }
+
+  function initStars() {
+    const count = Math.floor(sc.width * sc.height / 1800);
+    stars = Array.from({ length: count }, () => ({
+      x: Math.random() * sc.width,
+      y: Math.random() * sc.height,
+      r: Math.random() * 1.4 + 0.3,
+      base:  Math.random() * 0.6 + 0.3,
+      speed: Math.random() * 0.02 + 0.005,
+      phase: Math.random() * Math.PI * 2,
+      shoot: false, vx:0, vy:0, life:0, maxLife:0, tail:[]
+    }));
+  }
+
+  function spawnShooter() {
+    const s = stars[Math.floor(Math.random() * stars.length)];
+    if (s.shoot) return;
+    s.shoot   = true;
+    s.x       = Math.random() * sc.width * 0.7;
+    s.y       = Math.random() * sc.height * 0.4;
+    const ang = Math.PI / 4 + (Math.random() - 0.5) * 0.4;
+    const spd = 6 + Math.random() * 5;
+    s.vx = Math.cos(ang) * spd;
+    s.vy = Math.sin(ang) * spd;
+    s.life = 0;
+    s.maxLife = 40 + Math.floor(Math.random() * 30);
+    s.tail = [];
+  }
+
+  function draw(ts) {
+    if (!running) return;
+    sctx.clearRect(0, 0, sc.width, sc.height);
+    stars.forEach(s => {
+      if (s.shoot) {
+        s.tail.push({ x: s.x, y: s.y });
+        if (s.tail.length > 14) s.tail.shift();
+        s.tail.forEach((p, i) => {
+          sctx.fillStyle = `rgba(200,220,255,${(i / s.tail.length) * 0.6})`;
+          sctx.beginPath(); sctx.arc(p.x, p.y, s.r * 0.7, 0, Math.PI*2); sctx.fill();
+        });
+        sctx.fillStyle = 'rgba(255,255,255,0.95)';
+        sctx.beginPath(); sctx.arc(s.x, s.y, s.r + 0.5, 0, Math.PI*2); sctx.fill();
+        s.x += s.vx; s.y += s.vy; s.life++;
+        if (s.life >= s.maxLife || s.x > sc.width || s.y > sc.height) {
+          s.shoot = false; s.tail = [];
+        }
+      } else {
+        const alpha = s.base + Math.sin(ts * s.speed + s.phase) * 0.35;
+        sctx.fillStyle = `rgba(200,220,255,${Math.min(1, Math.max(0, alpha))})`;
+        sctx.beginPath(); sctx.arc(s.x, s.y, s.r, 0, Math.PI*2); sctx.fill();
+      }
+    });
+    rafId = requestAnimationFrame(draw);
+  }
+
+  function scheduleShooter() {
+    shootTimer = setTimeout(() => {
+      if (running) { spawnShooter(); scheduleShooter(); }
+    }, 2500 + Math.random() * 2500);
+  }
+
+  return {
+    start()  { resize(); running = true; rafId = requestAnimationFrame(draw); scheduleShooter(); },
+    resume() { if (!running) { running = true; rafId = requestAnimationFrame(draw); scheduleShooter(); } },
+    stop()   { running = false; cancelAnimationFrame(rafId); clearTimeout(shootTimer); }
+  };
+})();
+
+StarField.start();
+</script>
+</body>
+</html>
